@@ -1,0 +1,25 @@
+{
+  "name": "copilot-gateway",
+  "version": "0.2.0",
+  "description": "OpenAI-compatible gateway exposing a GitHub Copilot subscription to Langfuse via the official Copilot SDK",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.5"
+  },
+  "devDependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.98",
+    "@types/node": "^22.20.7",
+    "ai": "^7.0.187",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}

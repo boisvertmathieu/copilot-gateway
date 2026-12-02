@@ -1,0 +1,94 @@
+# Déployer dans le MÊME namespace que Langfuse (voir README §2) :
+#   oc create secret generic copilot-gateway \
+#     --from-literal=COPILOT_GITHUB_TOKEN='github_pat_...' \
+#     --from-literal=GATEWAY_API_KEY="$(openssl rand -hex 32)"
+#   oc apply -f openshift/copilot-gateway.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: copilot-gateway
+  labels: { app: copilot-gateway }
+  annotations:
+    # Résout l'image de l'ImageStream « copilot-gateway » produite par le BuildConfig
+    # et redéploie à chaque nouveau build. Si vous utilisez un registre externe,
+    # supprimez cette annotation et mettez la référence complète dans « image ».
+    image.openshift.io/triggers: >-
+      [{"from":{"kind":"ImageStreamTag","name":"copilot-gateway:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"gateway\")].image"}]
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: copilot-gateway }
+  template:
+    metadata:
+      labels: { app: copilot-gateway }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          image: copilot-gateway:latest
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom:
+            - secretRef: { name: copilot-gateway }
+          env:
+            - { name: DEFAULT_MODEL, value: "gpt-5-mini" }
+            - { name: MAX_CONCURRENCY, value: "4" }
+            - { name: REQUEST_TIMEOUT_MS, value: "180000" }
+            # Restreindre les modèles utilisables (IDs séparés par des virgules) :
+            # - { name: ALLOWED_MODELS, value: "gpt-5-mini,gpt-4.1" }
+            # Sortie Internet via le proxy d'entreprise, si requis :
+            # - { name: HTTPS_PROXY, value: "http://proxy.example:8080" }
+            # - { name: NO_PROXY, value: ".svc,.cluster.local,localhost,127.0.0.1" }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: copilot-gateway
+  labels: { app: copilot-gateway }
+spec:
+  selector: { app: copilot-gateway }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+# Seuls les pods Langfuse (web + worker) peuvent appeler la passerelle.
+# Ajustez le sélecteur aux labels réels de vos pods Langfuse :
+#   oc get pods --show-labels
+# Pas de Route : la passerelle ne doit pas être exposée hors du cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: copilot-gateway-from-langfuse
+spec:
+  podSelector:
+    matchLabels: { app: copilot-gateway }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: langfuse }
+      ports:
+        - { port: 8080, protocol: TCP }

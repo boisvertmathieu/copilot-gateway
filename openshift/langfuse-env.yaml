@@ -1,0 +1,15 @@
+# À ajouter aux conteneurs Langfuse WEB **et** WORKER (les évaluateurs tournent dans le worker).
+# Avec le chart Helm officiel : langfuse.additionalEnv, puis « helm upgrade ».
+#
+# Pourquoi : Langfuse refuse par défaut les URL de connexion LLM qui résolvent vers
+# une IP privée (protection SSRF, packages/shared/src/server/llm/baseUrlValidation.ts).
+# Le Service OpenShift a une IP de cluster privée : il faut whitelister son nom d'hôte exact,
+# tel qu'il apparaîtra dans l'« API Base URL » de la connexion LLM.
+langfuse:
+  additionalEnv:
+    - name: LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
+      value: "copilot-gateway.<ns-langfuse>.svc"
+    # Seulement si vos pods Langfuse ont un HTTPS_PROXY / HTTP_PROXY : le trafic vers la
+    # passerelle doit rester interne au cluster.
+    # - name: NO_PROXY
+    #   value: "copilot-gateway.<ns-langfuse>.svc,.svc,.cluster.local,localhost"
